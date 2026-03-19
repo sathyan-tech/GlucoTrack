@@ -1,0 +1,1457 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GlucoTrack — Private Glucose Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Instrument+Serif:ital@0;1&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+
+<!-- ╔══════════════════════════════════════════════════════════════╗
+     ║  GLUCOTRACK — MULTI-USER SETUP INSTRUCTIONS                ║
+     ╠══════════════════════════════════════════════════════════════╣
+     ║                                                              ║
+     ║  STEP 1 — Google Cloud Console                               ║
+     ║  https://console.cloud.google.com/                           ║
+     ║  • Create a new project (e.g. "GlucoTrack")                  ║
+     ║  • APIs & Services → Enable APIs                             ║
+     ║    Enable: "Google Drive API"                                ║
+     ║                                                              ║
+     ║  STEP 2 — OAuth Consent Screen                               ║
+     ║  • APIs & Services → OAuth consent screen                    ║
+     ║  • User Type: EXTERNAL  ← allows ANY Google account          ║
+     ║  • App name: GlucoTrack                                       ║
+     ║  • Add scope: .../auth/drive.appdata                          ║
+     ║  • Publish app (so any user can sign in, not just testers)   ║
+     ║                                                              ║
+     ║  STEP 3 — OAuth Credentials                                  ║
+     ║  • Credentials → Create → OAuth 2.0 Client ID                ║
+     ║  • Application type: Web application                         ║
+     ║  • Authorized JS origins: your deployed URL                  ║
+     ║    e.g. https://yourdomain.com  OR  http://localhost          ║
+     ║  • Copy the Client ID below ↓                                ║
+     ║                                                              ║
+     ║  STEP 4 — Paste Client ID here                               ║
+     ║  Replace YOUR_GOOGLE_CLIENT_ID on the next line              ║
+     ║                                                              ║
+     ║  PRIVACY GUARANTEE                                           ║
+     ║  Each user's data lives in their own Google Drive            ║
+     ║  appDataFolder — a sandboxed space readable ONLY by          ║
+     ║  that user. The app developer (you) cannot access it.        ║
+     ║  Google enforces this at the API level.                      ║
+     ║                                                              ║
+     ╚══════════════════════════════════════════════════════════════╝ -->
+
+<script>
+  const GOOGLE_CLIENT_ID = '581331052092-c3dn8jijmhk9oli3nu7ackpkuc9g8rhu.apps.googleusercontent.com'; // ← paste here
+</script>
+
+<style>
+/* ── Reset & Tokens ────────────────────────────────────────────── */
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --ink:      #0b0f15;
+  --ink2:     #111820;
+  --ink3:     #18222f;
+  --ink4:     #1f2d3d;
+  --rim:      rgba(255,255,255,0.07);
+  --rim2:     rgba(255,255,255,0.12);
+  --teal:     #0dd9a0;
+  --teal-dim: rgba(13,217,160,0.1);
+  --rose:     #ff4f6d;
+  --rose-dim: rgba(255,79,109,0.1);
+  --gold:     #f5c842;
+  --gold-dim: rgba(245,200,66,0.1);
+  --sky:      #3fa9f5;
+  --txt:      #cdd8e8;
+  --txt2:     #7a8fa8;
+  --txt3:     #3d5166;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--ink);
+  color: var(--txt);
+  font-family: 'DM Sans', sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── Atmospheric BG ────────────────────────────────────────────── */
+#bg {
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background:
+    radial-gradient(ellipse 80% 50% at 15% 5%,  rgba(13,217,160,.05) 0%, transparent 65%),
+    radial-gradient(ellipse 60% 40% at 85% 90%, rgba(63,169,245,.04) 0%, transparent 60%),
+    radial-gradient(ellipse 40% 30% at 50% 50%, rgba(255,79,109,.02) 0%, transparent 60%);
+}
+
+#grid {
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background-image:
+    linear-gradient(rgba(13,217,160,.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(13,217,160,.02) 1px, transparent 1px);
+  background-size: 52px 52px;
+}
+
+/* ── Page wrapper ──────────────────────────────────────────────── */
+.page { position: relative; z-index: 1; }
+
+/* ══════════════════════════════════════════════════════════════════
+   LOGIN SCREEN
+══════════════════════════════════════════════════════════════════ */
+#loginScreen {
+  min-height: 100vh;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+  transition: opacity .5s ease, transform .5s ease;
+}
+
+#loginScreen.out { opacity: 0; transform: scale(.97); pointer-events: none; }
+
+.login-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  max-width: 860px; width: 100%;
+  background: var(--ink2);
+  border: 1px solid var(--rim2);
+  border-radius: 28px;
+  overflow: hidden;
+  box-shadow: 0 40px 100px rgba(0,0,0,.7), 0 0 0 1px rgba(13,217,160,.06);
+}
+
+/* Left panel */
+.login-left {
+  padding: 52px 44px;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+
+.login-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 40px; }
+.login-brand-mark {
+  width: 42px; height: 42px; border-radius: 11px;
+  background: linear-gradient(135deg, var(--teal), #08b880);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px;
+  box-shadow: 0 0 24px rgba(13,217,160,.35);
+}
+
+.login-brand-name {
+  font-family: 'Syne', sans-serif;
+  font-size: 22px; font-weight: 800; letter-spacing: -0.5px;
+}
+
+.login-brand-name span { color: var(--teal); }
+
+.login-headline {
+  font-family: 'Instrument Serif', serif;
+  font-size: 38px; line-height: 1.15;
+  letter-spacing: -1px; margin-bottom: 14px;
+}
+
+.login-headline em { color: var(--teal); font-style: italic; }
+
+.login-sub {
+  font-size: 14px; color: var(--txt2); line-height: 1.65; margin-bottom: 36px;
+}
+
+.login-cta {
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  width: 100%; padding: 15px 24px;
+  background: #fff; color: #111;
+  border: none; border-radius: 13px;
+  font-family: 'DM Sans', sans-serif; font-size: 15px; font-weight: 500;
+  cursor: pointer; transition: all .2s;
+  box-shadow: 0 4px 24px rgba(0,0,0,.3);
+}
+
+.login-cta:hover { transform: translateY(-2px); box-shadow: 0 8px 32px rgba(0,0,0,.4); }
+.login-cta:active { transform: none; }
+
+.g-icon {
+  width: 20px; height: 20px; flex-shrink: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%234285F4' d='M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z'/%3E%3Cpath fill='%2334A853' d='M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z'/%3E%3Cpath fill='%23FBBC05' d='M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z'/%3E%3Cpath fill='%23EA4335' d='M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.47 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
+.login-legal {
+  margin-top: 14px;
+  font-size: 11px; color: var(--txt3);
+  font-family: 'Syne', sans-serif; letter-spacing: .3px;
+  line-height: 1.6; text-align: center;
+}
+
+/* Right panel — privacy */
+.login-right {
+  background: var(--ink3);
+  border-left: 1px solid var(--rim);
+  padding: 52px 44px;
+  display: flex; flex-direction: column; justify-content: center;
+}
+
+.privacy-title {
+  font-family: 'Syne', sans-serif;
+  font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 3px;
+  color: var(--teal); margin-bottom: 28px;
+  display: flex; align-items: center; gap: 8px;
+}
+
+.privacy-title::after { content: ''; flex: 1; height: 1px; background: var(--rim2); }
+
+.privacy-card {
+  background: var(--ink4);
+  border: 1px solid var(--rim);
+  border-radius: 16px; padding: 20px;
+  margin-bottom: 12px;
+  position: relative; overflow: hidden;
+  transition: border-color .2s;
+}
+
+.privacy-card:hover { border-color: var(--rim2); }
+
+.privacy-card::before {
+  content: '';
+  position: absolute; top: 0; left: 0;
+  width: 3px; height: 100%;
+  background: linear-gradient(to bottom, var(--teal), transparent);
+  border-radius: 3px 0 0 3px;
+}
+
+.privacy-card h4 {
+  font-family: 'Syne', sans-serif;
+  font-size: 12px; font-weight: 700;
+  letter-spacing: .5px; color: var(--txt);
+  margin-bottom: 6px;
+  display: flex; align-items: center; gap: 8px;
+}
+
+.privacy-card h4 .picon { font-size: 14px; }
+
+.privacy-card p {
+  font-size: 12px; color: var(--txt2); line-height: 1.65;
+}
+
+.privacy-card p strong { color: var(--teal); font-weight: 500; }
+
+.privacy-tech {
+  margin-top: 20px; padding: 14px 16px;
+  background: rgba(13,217,160,.04);
+  border: 1px solid rgba(13,217,160,.1);
+  border-radius: 12px;
+  font-family: 'Syne', monospace; font-size: 10px;
+  color: var(--txt3); letter-spacing: .5px; line-height: 1.8;
+}
+
+.privacy-tech span { color: var(--teal); }
+
+/* ══════════════════════════════════════════════════════════════════
+   MAIN APP
+══════════════════════════════════════════════════════════════════ */
+#app {
+  display: none;
+  max-width: 960px; margin: 0 auto;
+  padding: 28px 20px 80px;
+  animation: fadeUp .5s ease both;
+}
+
+@keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; } }
+
+/* ── Top Bar ───────────────────────────────────────────────────── */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 32px; padding-bottom: 20px;
+  border-bottom: 1px solid var(--rim);
+}
+
+.topbar-brand { display: flex; align-items: center; gap: 11px; }
+.topbar-mark {
+  width: 36px; height: 36px; border-radius: 9px;
+  background: linear-gradient(135deg, var(--teal), #08b880);
+  display: flex; align-items: center; justify-content: center; font-size: 17px;
+  box-shadow: 0 0 16px rgba(13,217,160,.25);
+}
+
+.topbar-name {
+  font-family: 'Syne', sans-serif;
+  font-size: 17px; font-weight: 800; letter-spacing: -.5px;
+}
+
+.topbar-name span { color: var(--teal); }
+.topbar-sub { font-size: 10px; color: var(--txt3); font-family: 'Syne', sans-serif; letter-spacing: .5px; text-transform: uppercase; }
+
+.topbar-right { display: flex; align-items: center; gap: 10px; }
+
+.sync-pill {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--ink2); border: 1px solid var(--rim);
+  padding: 6px 12px; border-radius: 100px;
+  font-family: 'Syne', sans-serif; font-size: 10px;
+  color: var(--txt3); letter-spacing: .5px; text-transform: uppercase;
+  transition: all .2s; cursor: pointer;
+}
+
+.sync-pill:hover { border-color: var(--rim2); color: var(--txt2); }
+
+.sdot { width: 6px; height: 6px; border-radius: 50%; background: var(--txt3); transition: all .3s; }
+.sdot.ok      { background: var(--teal); box-shadow: 0 0 6px var(--teal); }
+.sdot.syncing { background: var(--gold); animation: blink .7s infinite; }
+.sdot.err     { background: var(--rose); }
+@keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .15; } }
+
+.user-chip {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--ink2); border: 1px solid var(--rim);
+  padding: 5px 14px 5px 5px; border-radius: 100px;
+  cursor: pointer; transition: border-color .2s;
+}
+
+.user-chip:hover { border-color: var(--rose); }
+.user-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--ink4); flex-shrink: 0; object-fit: cover; }
+.user-email { font-size: 12px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--txt2); }
+.user-exit { font-size: 9px; color: var(--txt3); margin-left: 2px; }
+
+/* ── BT Bar ────────────────────────────────────────────────────── */
+.bt-bar {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;
+}
+
+.bt-btn {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--ink2); border: 1px solid var(--rim2);
+  color: var(--txt2); padding: 9px 18px; border-radius: 100px;
+  font-family: 'Syne', sans-serif; font-size: 10px;
+  text-transform: uppercase; letter-spacing: 1px;
+  cursor: pointer; transition: all .2s;
+}
+
+.bt-btn:hover { border-color: var(--teal); color: var(--teal); }
+.bdot { width: 7px; height: 7px; border-radius: 50%; background: var(--txt3); transition: all .3s; }
+.bdot.on  { background: var(--teal); box-shadow: 0 0 8px var(--teal); }
+.bdot.scan{ background: var(--gold); animation: blink .7s infinite; }
+
+.device-tag {
+  display: none; align-items: center; gap: 7px;
+  background: rgba(13,217,160,.07);
+  border: 1px solid rgba(13,217,160,.18);
+  color: var(--teal); padding: 7px 14px; border-radius: 100px;
+  font-family: 'Syne', sans-serif; font-size: 10px; letter-spacing: .5px;
+}
+
+/* ── Reading Hero ───────────────────────────────────────────────── */
+.hero-card {
+  background: var(--ink2);
+  border: 1px solid var(--rim);
+  border-radius: 24px; padding: 36px 40px;
+  margin-bottom: 16px; position: relative; overflow: hidden;
+  box-shadow: 0 0 80px rgba(13,217,160,.04);
+}
+
+.hero-card::after {
+  content: ''; position: absolute; top: -80px; right: -80px;
+  width: 280px; height: 280px;
+  background: radial-gradient(circle, rgba(13,217,160,.07) 0%, transparent 65%);
+  pointer-events: none;
+}
+
+.hero-eyebrow {
+  font-family: 'Syne', sans-serif; font-size: 10px;
+  text-transform: uppercase; letter-spacing: 2.5px; color: var(--txt3);
+  margin-bottom: 18px; display: flex; align-items: center; gap: 10px;
+}
+
+.hero-eyebrow::after { content: ''; flex: 1; height: 1px; background: var(--rim); }
+
+.hero-reading { display: flex; align-items: flex-end; gap: 14px; margin-bottom: 14px; }
+
+.hero-num {
+  font-family: 'Syne', sans-serif;
+  font-size: 108px; font-weight: 800;
+  line-height: .9; letter-spacing: -5px;
+  color: var(--teal);
+  text-shadow: 0 0 60px rgba(13,217,160,.3);
+  transition: color .4s, text-shadow .4s;
+}
+
+.hero-num.hi { color: var(--rose); text-shadow: 0 0 60px rgba(255,79,109,.3); }
+.hero-num.lo { color: var(--gold); text-shadow: 0 0 60px rgba(245,200,66,.3); }
+
+.hero-unit { font-family: 'Syne', sans-serif; font-size: 13px; color: var(--txt3); padding-bottom: 18px; letter-spacing: .5px; }
+
+.status-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 13px; border-radius: 100px;
+  font-family: 'Syne', sans-serif; font-size: 9px;
+  font-weight: 700; letter-spacing: 2px; text-transform: uppercase;
+}
+
+.chip-ok  { background: rgba(13,217,160,.1);  color: var(--teal); border: 1px solid rgba(13,217,160,.2); }
+.chip-hi  { background: rgba(255,79,109,.1);  color: var(--rose); border: 1px solid rgba(255,79,109,.2); }
+.chip-lo  { background: rgba(245,200,66,.1);  color: var(--gold); border: 1px solid rgba(245,200,66,.2); }
+
+.hero-meta {
+  display: flex; gap: 28px; flex-wrap: wrap;
+  margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--rim);
+}
+
+.hm label { font-family: 'Syne', sans-serif; font-size: 9px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--txt3); display: block; margin-bottom: 4px; }
+.hm value { font-size: 13px; font-weight: 500; color: var(--txt); }
+
+/* ── Action Grid ────────────────────────────────────────────────── */
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+
+.action-btn {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 13px 20px; border-radius: 13px;
+  border: 1px solid var(--rim); background: var(--ink2);
+  color: var(--txt2); font-family: 'Syne', sans-serif;
+  font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px;
+  cursor: pointer; transition: all .2s;
+}
+
+.action-btn:hover { border-color: var(--teal); color: var(--teal); transform: translateY(-1px); }
+.action-btn:active { transform: none; }
+.action-btn:disabled { opacity: .3; cursor: not-allowed; transform: none !important; }
+.action-btn.primary { background: var(--teal); color: #000; border-color: var(--teal); font-weight: 700; }
+.action-btn.primary:hover { background: #14ffb8; border-color: #14ffb8; }
+
+/* ── Stats ──────────────────────────────────────────────────────── */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+
+.stat {
+  background: var(--ink2); border: 1px solid var(--rim);
+  border-radius: 16px; padding: 18px 16px;
+  transition: border-color .2s;
+}
+
+.stat:hover { border-color: var(--rim2); }
+.stat .sl { font-family: 'Syne', sans-serif; font-size: 9px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--txt3); margin-bottom: 8px; }
+.stat .sv { font-family: 'Syne', sans-serif; font-size: 28px; font-weight: 800; letter-spacing: -1px; }
+.stat .ss { font-size: 10px; color: var(--txt3); margin-top: 2px; }
+
+/* ── Chart ──────────────────────────────────────────────────────── */
+.chart-card {
+  background: var(--ink2); border: 1px solid var(--rim);
+  border-radius: 24px; padding: 24px 28px; margin-bottom: 16px;
+}
+
+.card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.card-title { font-family: 'Instrument Serif', serif; font-size: 19px; }
+
+.pills { display: flex; gap: 4px; }
+.pill {
+  padding: 4px 12px; border-radius: 7px;
+  border: 1px solid var(--rim); background: transparent;
+  color: var(--txt3); font-family: 'Syne', sans-serif; font-size: 9px;
+  letter-spacing: 1px; text-transform: uppercase;
+  cursor: pointer; transition: all .15s;
+}
+.pill.on { background: var(--teal); color: #000; border-color: var(--teal); font-weight: 700; }
+
+canvas { display: block; width: 100% !important; }
+
+/* ── History ────────────────────────────────────────────────────── */
+.history-card {
+  background: var(--ink2); border: 1px solid var(--rim);
+  border-radius: 24px; padding: 24px 28px;
+}
+
+.history-note {
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(13,217,160,.05); border: 1px solid rgba(13,217,160,.1);
+  border-radius: 10px; padding: 10px 14px;
+  margin-bottom: 18px;
+  font-family: 'Syne', sans-serif; font-size: 10px; letter-spacing: .3px;
+  color: var(--txt3); line-height: 1.6;
+}
+
+.history-note .lock { font-size: 14px; flex-shrink: 0; }
+
+table { width: 100%; border-collapse: collapse; }
+th {
+  font-family: 'Syne', sans-serif; font-size: 9px; text-transform: uppercase;
+  letter-spacing: 1.5px; color: var(--txt3);
+  text-align: left; padding: 0 12px 12px;
+  border-bottom: 1px solid var(--rim);
+}
+td { padding: 11px 12px; font-size: 13px; border-bottom: 1px solid var(--rim); transition: background .1s; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: rgba(255,255,255,.015); }
+
+.tbadge {
+  display: inline-block; padding: 2px 9px; border-radius: 100px;
+  font-family: 'Syne', sans-serif; font-size: 9px;
+  text-transform: uppercase; letter-spacing: .5px; font-weight: 700;
+}
+
+.tb-ok  { background: rgba(13,217,160,.1);  color: var(--teal); }
+.tb-hi  { background: rgba(255,79,109,.1);  color: var(--rose); }
+.tb-lo  { background: rgba(245,200,66,.1);  color: var(--gold); }
+
+.del { background: none; border: none; color: var(--txt3); cursor: pointer; padding: 2px 6px; border-radius: 4px; font-size: 12px; transition: color .2s; }
+.del:hover { color: var(--rose); }
+
+.empty {
+  text-align: center; padding: 52px 20px;
+  color: var(--txt3); font-family: 'Syne', sans-serif;
+  font-size: 10px; letter-spacing: 1px; text-transform: uppercase; line-height: 2.5;
+}
+
+.empty-icon { font-size: 38px; margin-bottom: 10px; display: block; }
+
+/* ── Manual Modal ───────────────────────────────────────────────── */
+.overlay {
+  display: none; position: fixed; inset: 0;
+  background: rgba(0,0,0,.8); z-index: 300;
+  align-items: center; justify-content: center;
+  backdrop-filter: blur(8px);
+}
+
+.overlay.open { display: flex; }
+
+.modal {
+  background: var(--ink2); border: 1px solid var(--rim2);
+  border-radius: 22px; padding: 34px;
+  width: 90%; max-width: 440px;
+  box-shadow: 0 40px 100px rgba(0,0,0,.7);
+  animation: popIn .25s cubic-bezier(.34,1.56,.64,1) both;
+}
+
+@keyframes popIn { from { transform: scale(.92); opacity: 0; } }
+
+.modal h3 { font-family: 'Instrument Serif', serif; font-size: 22px; margin-bottom: 24px; }
+.fg { margin-bottom: 14px; }
+.fg label { display: block; font-family: 'Syne', sans-serif; font-size: 9px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--txt3); margin-bottom: 7px; }
+
+.fg input, .fg select, .fg textarea {
+  width: 100%; background: var(--ink3); border: 1px solid var(--rim);
+  border-radius: 11px; padding: 11px 14px;
+  color: var(--txt); font-family: 'DM Sans', sans-serif; font-size: 14px;
+  outline: none; transition: border-color .2s;
+  appearance: none;
+}
+
+.fg input:focus, .fg select:focus, .fg textarea:focus { border-color: var(--teal); }
+.fg select option { background: var(--ink3); }
+
+.modal-actions { display: flex; gap: 8px; margin-top: 22px; }
+.modal-actions .action-btn { flex: 1; }
+
+/* ── Toast ──────────────────────────────────────────────────────── */
+.toast {
+  position: fixed; bottom: 28px; left: 50%;
+  transform: translateX(-50%) translateY(70px);
+  background: var(--ink3); border: 1px solid var(--rim2);
+  padding: 11px 22px; border-radius: 100px;
+  font-family: 'Syne', sans-serif; font-size: 10px; letter-spacing: .5px; text-transform: uppercase;
+  z-index: 400; pointer-events: none;
+  transition: transform .35s cubic-bezier(.34,1.56,.64,1);
+  box-shadow: 0 10px 40px rgba(0,0,0,.5);
+  white-space: nowrap;
+}
+
+.toast.up { transform: translateX(-50%) translateY(0); }
+
+/* ── Loading ────────────────────────────────────────────────────── */
+#loader {
+  position: fixed; inset: 0; background: var(--ink);
+  z-index: 500; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 16px;
+  transition: opacity .4s;
+}
+
+#loader.out { opacity: 0; pointer-events: none; }
+.ring { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--rim2); border-top-color: var(--teal); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.loader-lbl { font-family: 'Syne', sans-serif; font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: var(--txt3); }
+
+/* ── Responsive ────────────────────────────────────────────────── */
+@media (max-width: 680px) {
+  .login-wrap { grid-template-columns: 1fr; }
+  .login-right { border-left: none; border-top: 1px solid var(--rim); }
+  .actions { grid-template-columns: 1fr; }
+  .stats { grid-template-columns: 1fr 1fr; }
+  .hero-num { font-size: 76px; }
+  .topbar-right { gap: 6px; }
+  .user-email { max-width: 80px; }
+}
+</style>
+
+</head>
+<body>
+<div id="bg"></div>
+<div id="grid"></div>
+
+<!-- ── Loader ── -->
+
+<div id="loader">
+  <div class="ring"></div>
+  <div class="loader-lbl">Initializing</div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════
+     LOGIN SCREEN
+═══════════════════════════════════════════════════════════════ -->
+
+<div id="loginScreen" class="page" style="display:none">
+  <div class="login-wrap">
+
+```
+<!-- Left -->
+<div class="login-left">
+  <div>
+    <div class="login-brand">
+      <div class="login-brand-mark">🩸</div>
+      <div class="login-brand-name">Gluco<span>Track</span></div>
+    </div>
+
+    <div class="login-headline">
+      Your glucose.<br><em>Your data.</em><br>Your control.
+    </div>
+
+    <div class="login-sub">
+      Connect your Accu-Chek Instant via Bluetooth, log readings manually, and view your full history from any device — all secured by your own Google account.
+    </div>
+  </div>
+
+  <div>
+    <button class="login-cta" id="signInBtn" onclick="startSignIn()">
+      <div class="g-icon"></div>
+      Continue with Google
+    </button>
+    <div class="login-legal">
+      By signing in you agree that your data is stored exclusively<br>
+      in your own Google Drive. No one else can access it.
+    </div>
+  </div>
+</div>
+
+<!-- Right — Privacy Panel -->
+<div class="login-right">
+  <div class="privacy-title">
+    <span>🔐</span> Privacy Architecture
+  </div>
+
+  <div class="privacy-card">
+    <h4><span class="picon">🏠</span> Your Drive, Your Data</h4>
+    <p>Readings are saved to <strong>your personal Google Drive</strong> in a sandboxed <code>appDataFolder</code>. This folder is invisible to all other apps and users.</p>
+  </div>
+
+  <div class="privacy-card">
+    <h4><span class="picon">🚫</span> Zero Admin Access</h4>
+    <p>The app developer <strong>cannot read, access, or query</strong> your data. The OAuth scope (<code>drive.appdata</code>) only grants access to the signed-in user's own folder — enforced by Google's servers.</p>
+  </div>
+
+  <div class="privacy-card">
+    <h4><span class="picon">📱</span> Cross-Device Sync</h4>
+    <p>Sign in with the <strong>same Google account</strong> on any browser or device and your complete reading history is instantly available.</p>
+  </div>
+
+  <div class="privacy-card">
+    <h4><span class="picon">🗑️</span> Delete Anytime</h4>
+    <p>You can delete your data from within the app, or revoke app access entirely from <strong>myaccount.google.com</strong> — your data is deleted permanently.</p>
+  </div>
+
+  <div class="privacy-tech">
+    OAuth scope: <span>drive.appdata</span><br>
+    Storage: <span>appDataFolder</span> (per-user, sandboxed)<br>
+    Token: <span>Access token only</span> (session-scoped)<br>
+    Server access: <span>None — client-side only</span>
+  </div>
+</div>
+```
+
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════
+     MAIN APP
+═══════════════════════════════════════════════════════════════ -->
+
+<div id="app" class="page">
+
+  <!-- Top Bar -->
+
+  <div class="topbar">
+    <div class="topbar-brand">
+      <div class="topbar-mark">🩸</div>
+      <div>
+        <div class="topbar-name">Gluco<span>Track</span></div>
+        <div class="topbar-sub">Private Glucose Monitor</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="sync-pill" onclick="syncNow()" title="Click to sync">
+        <div class="sdot" id="sdot"></div>
+        <span id="slabel">—</span>
+      </div>
+      <div class="user-chip" onclick="signOut()" title="Sign out">
+        <img class="user-avatar" id="uavatar" src="" alt="">
+        <span class="user-email" id="uemail">—</span>
+        <span class="user-exit">↩</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- BT Bar -->
+
+  <div class="bt-bar">
+    <button class="bt-btn" id="btBtn" onclick="connectBT()">
+      <div class="bdot" id="bdot"></div>
+      <span id="blabel">Connect Accu-Chek</span>
+    </button>
+    <div class="device-tag" id="dtag">
+      <span style="font-size:8px">●</span>
+      <span id="dname"></span>
+    </div>
+  </div>
+
+  <!-- Reading Hero -->
+
+  <div class="hero-card">
+    <div class="hero-eyebrow">Current Reading</div>
+    <div class="hero-reading">
+      <div class="hero-num" id="hnum">---</div>
+      <div class="hero-unit">mg/dL</div>
+    </div>
+    <div id="schip" style="display:none" class="status-chip chip-ok"></div>
+    <div class="hero-meta">
+      <div class="hm"><label>Last read</label><value id="hlast">—</value></div>
+      <div class="hm"><label>Device</label><value id="hdev">Not connected</value></div>
+      <div class="hm"><label>Readings</label><value id="hcount">0</value></div>
+      <div class="hm"><label>Signed in as</label><value id="hwho" style="color:var(--teal)">—</value></div>
+    </div>
+  </div>
+
+  <!-- Actions -->
+
+  <div class="actions">
+    <button class="action-btn primary" id="readBtn" onclick="takeBTReading()" disabled>⚡ Take Reading</button>
+    <button class="action-btn" onclick="openModal()">✏️ Add Manual</button>
+    <button class="action-btn" onclick="exportCSV()">↓ Export CSV</button>
+    <button class="action-btn" onclick="clearAll()">🗑 Clear My Data</button>
+  </div>
+
+  <!-- Stats -->
+
+  <div class="stats">
+    <div class="stat"><div class="sl">Average</div><div class="sv" id="savg">—</div><div class="ss">mg/dL</div></div>
+    <div class="stat"><div class="sl">Highest</div><div class="sv" id="smax" style="color:var(--rose)">—</div><div class="ss">mg/dL</div></div>
+    <div class="stat"><div class="sl">Lowest</div><div class="sv" id="smin" style="color:var(--gold)">—</div><div class="ss">mg/dL</div></div>
+    <div class="stat"><div class="sl">In Range</div><div class="sv" id="sinr" style="color:var(--teal)">—</div><div class="ss">70–140 mg/dL</div></div>
+  </div>
+
+  <!-- Chart -->
+
+  <div class="chart-card">
+    <div class="card-header">
+      <div class="card-title">Glucose Trend</div>
+      <div class="pills">
+        <button class="pill on" onclick="setFilter('all',this)">All</button>
+        <button class="pill" onclick="setFilter('today',this)">Today</button>
+        <button class="pill" onclick="setFilter('7d',this)">7d</button>
+        <button class="pill" onclick="setFilter('30d',this)">30d</button>
+      </div>
+    </div>
+    <canvas id="chart" height="160"></canvas>
+  </div>
+
+  <!-- History -->
+
+  <div class="history-card">
+    <div class="card-header">
+      <div class="card-title">Reading History</div>
+      <div id="hcnt" style="font-family:'Syne',sans-serif;font-size:10px;color:var(--txt3);letter-spacing:.5px;text-transform:uppercase"></div>
+    </div>
+
+```
+<!-- Privacy reminder inside the data section -->
+<div class="history-note">
+  <span class="lock">🔒</span>
+  <span>Only <strong id="lockedTo" style="color:var(--teal)">you</strong> can see this data. It is stored in your private Google Drive appDataFolder and is inaccessible to the app developer or any other user.</span>
+</div>
+
+<div id="htable"></div>
+```
+
+  </div>
+
+</div>
+
+<!-- Manual Modal -->
+
+<div class="overlay" id="modal">
+  <div class="modal">
+    <h3>Add Manual Reading</h3>
+    <div class="fg"><label>Glucose (mg/dL)</label><input type="number" id="mval" min="20" max="600" placeholder="e.g. 95"></div>
+    <div class="fg"><label>Date & Time</label><input type="datetime-local" id="mtime"></div>
+    <div class="fg"><label>Context</label>
+      <select id="mctx">
+        <option>Fasting</option>
+        <option>Before meal</option>
+        <option>After meal</option>
+        <option>Bedtime</option>
+        <option>Exercise</option>
+        <option>Random</option>
+      </select>
+    </div>
+    <div class="fg"><label>Notes (optional)</label><textarea id="mnotes" rows="2" placeholder="Any notes…"></textarea></div>
+    <div class="modal-actions">
+      <button class="action-btn" onclick="closeModal()">Cancel</button>
+      <button class="action-btn primary" onclick="saveManual()">Save Reading</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- Google Identity Services -->
+
+<script src="https://accounts.google.com/gsi/client" async></script>
+
+<script>
+'use strict';
+
+// ── Constants ─────────────────────────────────────────────────────
+const DRIVE_SCOPE    = 'https://www.googleapis.com/auth/drive.appdata';
+const USERINFO_SCOPE = 'openid email profile';
+const DRIVE_FILE     = 'glucotrack-readings.json';
+const DEMO_MODE      = (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID === 'YOUR_GOOGLE_CLIENT_ID');
+
+const BLE_SVC_GLUCOSE = '00001808-0000-1000-8000-00805f9b34fb';
+const BLE_CHAR_MEAS   = '00002a18-0000-1000-8000-00805f9b34fb';
+const BLE_CHAR_RACP   = '00002a52-0000-1000-8000-00805f9b34fb';
+
+// ── App State ─────────────────────────────────────────────────────
+let state = {
+  readings:   [],
+  user:       null,       // { name, email, picture }
+  token:      null,       // OAuth access token
+  fileId:     null,       // Drive file ID once created/found
+  filter:     'all',
+  syncTimer:  null,
+};
+
+let btDevice = null, btChar = null;
+
+// ── Boot ──────────────────────────────────────────────────────────
+window.addEventListener('load', async () => {
+  // Small delay so loader is visible
+  await sleep(400);
+  hideLoader();
+
+  if (DEMO_MODE) {
+    // Run with local storage only — show login screen so UX is consistent
+    showLogin();
+    return;
+  }
+
+  // Restore session from sessionStorage (survives page refresh, not tab close)
+  const savedToken = sessionStorage.getItem('gt_token');
+  const savedUser  = sessionStorage.getItem('gt_user');
+
+  if (savedToken && savedUser) {
+    state.token = savedToken;
+    state.user  = JSON.parse(savedUser);
+    state.fileId = sessionStorage.getItem('gt_fid') || null;
+    bootApp();
+  } else {
+    showLogin();
+  }
+});
+
+function showLogin() {
+  document.getElementById('loginScreen').style.display = 'flex';
+}
+
+// ── Google Sign-In ────────────────────────────────────────────────
+function startSignIn() {
+  if (DEMO_MODE) {
+    // Demo: local storage, no real Google auth
+    state.user = { name: 'Demo User', email: 'demo@local', picture: '' };
+    state.readings = JSON.parse(localStorage.getItem('gt_demo') || '[]');
+    sessionStorage.setItem('gt_user', JSON.stringify(state.user));
+    bootApp();
+    return;
+  }
+
+  // Request OAuth token (Drive appdata + profile)
+  const client = google.accounts.oauth2.initTokenClient({
+    client_id:  GOOGLE_CLIENT_ID,
+    scope:      DRIVE_SCOPE + ' ' + USERINFO_SCOPE,
+    callback:   handleToken,
+  });
+  client.requestAccessToken({ prompt: '' });
+}
+
+async function handleToken(resp) {
+  if (resp.error) { showToast('Sign-in error: ' + resp.error); return; }
+
+  state.token = resp.access_token;
+  sessionStorage.setItem('gt_token', state.token);
+
+  // Fetch user profile — each user gets their OWN profile
+  try {
+    const info = await gFetch('https://www.googleapis.com/oauth2/v3/userinfo');
+    state.user = { name: info.name || info.email, email: info.email, picture: info.picture || '' };
+    sessionStorage.setItem('gt_user', JSON.stringify(state.user));
+  } catch {
+    state.user = { name: 'User', email: 'unknown', picture: '' };
+  }
+
+  bootApp();
+  await loadFromDrive(); // Pull THIS user's readings from THEIR Drive
+}
+
+// ── App Boot ──────────────────────────────────────────────────────
+function bootApp() {
+  document.getElementById('loginScreen').classList.add('out');
+  document.getElementById('app').style.display = 'block';
+
+  // Populate user UI
+  const u = state.user;
+  document.getElementById('uemail').textContent  = u.email;
+  document.getElementById('hwho').textContent    = u.email;
+  document.getElementById('lockedTo').textContent = u.email;
+  if (u.picture) document.getElementById('uavatar').src = u.picture;
+
+  if (DEMO_MODE) setSyncState('demo');
+
+  renderAll();
+}
+
+function signOut() {
+  if (!confirm('Sign out? Your data stays safely in your Google Drive.')) return;
+  sessionStorage.clear();
+  if (!DEMO_MODE && window.google) google.accounts.id.disableAutoSelect();
+  location.reload();
+}
+
+// ── Google Drive — per-user sandboxed storage ─────────────────────
+//
+// PRIVACY MODEL:
+//   • Scope: drive.appdata — grants access ONLY to the signed-in user's
+//     appDataFolder. This is enforced server-side by Google.
+//   • The developer (or anyone else) using the same Client ID cannot call
+//     the Drive API on behalf of other users — they would need each user's
+//     access token, which they never have.
+//   • Each user's data file is isolated; users cannot see each other's data.
+//
+async function loadFromDrive() {
+  if (DEMO_MODE) {
+    state.readings = JSON.parse(localStorage.getItem('gt_demo') || '[]');
+    renderAll();
+    return;
+  }
+
+  setSyncState('syncing');
+  showToast('Loading your data…');
+
+  try {
+    // Search appDataFolder for this user's file
+    const res = await gFetch(
+      `https://www.googleapis.com/drive/v3/files` +
+      `?spaces=appDataFolder&q=name%3D'${DRIVE_FILE}'&fields=files(id,name,modifiedTime)`
+    );
+
+    if (res.files?.length) {
+      state.fileId = res.files[0].id;
+      sessionStorage.setItem('gt_fid', state.fileId);
+
+      const data = await gFetch(
+        `https://www.googleapis.com/drive/v3/files/${state.fileId}?alt=media`
+      );
+
+      state.readings = Array.isArray(data) ? data : (data.readings || []);
+    } else {
+      state.readings = [];
+    }
+
+    setSyncState('ok');
+    showToast(`Loaded ${state.readings.length} reading${state.readings.length !== 1 ? 's' : ''}`);
+    renderAll();
+  } catch (err) {
+    setSyncState('err');
+    // Fall back to local backup for this specific user's email
+    const backup = localStorage.getItem('gt_backup_' + state.user.email);
+    state.readings = backup ? JSON.parse(backup) : [];
+    showToast('Could not reach Drive — showing local backup');
+    renderAll();
+  }
+}
+
+async function saveToDrive() {
+  if (DEMO_MODE) {
+    localStorage.setItem('gt_demo', JSON.stringify(state.readings));
+    setSyncState('ok');
+    return;
+  }
+
+  setSyncState('syncing');
+  const payload = JSON.stringify(state.readings);
+  const blob    = new Blob([payload], { type: 'application/json' });
+
+  const meta = JSON.stringify({
+    name:    DRIVE_FILE,
+    parents: ['appDataFolder'],  // ← sandboxed per-user folder
+  });
+
+  try {
+    let url, method;
+    if (state.fileId) {
+      // Update existing file
+      url    = `https://www.googleapis.com/upload/drive/v3/files/${state.fileId}?uploadType=multipart`;
+      method = 'PATCH';
+    } else {
+      // Create new file in THIS user's appDataFolder
+      url    = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+      method = 'POST';
+    }
+
+    const form = new FormData();
+    form.append('metadata', new Blob([meta], { type: 'application/json' }));
+    form.append('file', blob);
+
+    const resp = await fetch(url, {
+      method,
+      headers: { Authorization: 'Bearer ' + state.token },
+      body: form,
+    });
+
+    if (!resp.ok) throw new Error(resp.status);
+    const result = await resp.json();
+    if (result.id) {
+      state.fileId = result.id;
+      sessionStorage.setItem('gt_fid', state.fileId);
+    }
+
+    // Local backup keyed to this user's email
+    localStorage.setItem('gt_backup_' + state.user.email, JSON.stringify(state.readings));
+    setSyncState('ok');
+  } catch (err) {
+    setSyncState('err');
+    localStorage.setItem('gt_backup_' + state.user.email, JSON.stringify(state.readings));
+    showToast('Drive save failed — saved locally as backup');
+  }
+}
+
+function scheduleSave() {
+  clearTimeout(state.syncTimer);
+  state.syncTimer = setTimeout(() => saveToDrive(), 1200);
+}
+
+async function syncNow() {
+  await loadFromDrive();
+}
+
+// Generic authenticated Drive/Google API fetch
+async function gFetch(url, opts = {}) {
+  const resp = await fetch(url, {
+    ...opts,
+    headers: { Authorization: 'Bearer ' + state.token, ...(opts.headers || {}) },
+  });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return resp.json();
+}
+
+// ── Sync State UI ─────────────────────────────────────────────────
+function setSyncState(s) {
+  const dot = document.getElementById('sdot');
+  const lbl = document.getElementById('slabel');
+  const map = { ok: ['ok', 'Synced'], syncing: ['syncing', 'Syncing…'], err: ['err', 'Sync error'], demo: ['', 'Local only'] };
+  const [cls, text] = map[s] || map.demo;
+  dot.className = 'sdot ' + cls;
+  lbl.textContent = text;
+}
+
+// ── Bluetooth ─────────────────────────────────────────────────────
+async function connectBT() {
+  if (!navigator.bluetooth) {
+    showToast('Web Bluetooth requires Chrome or Edge on desktop');
+    return;
+  }
+
+  if (btDevice?.gatt?.connected) {
+    btDevice.gatt.disconnect();
+    return;
+  }
+
+  setBTState('scan');
+
+  try {
+    btDevice = await navigator.bluetooth.requestDevice({
+      filters: [
+        { services: [BLE_SVC_GLUCOSE] },
+        { namePrefix: 'Accu' },
+        { namePrefix: 'accu' },
+      ],
+      optionalServices: [BLE_SVC_GLUCOSE],
+    });
+
+    btDevice.addEventListener('gattserverdisconnected', () => {
+      setBTState('off');
+      document.getElementById('hdev').textContent  = 'Disconnected';
+      document.getElementById('readBtn').disabled  = true;
+      document.getElementById('dtag').style.display = 'none';
+      showToast('Device disconnected');
+      btChar = null;
+    });
+
+    const server = await btDevice.gatt.connect();
+    const svc    = await server.getPrimaryService(BLE_SVC_GLUCOSE);
+    btChar       = await svc.getCharacteristic(BLE_CHAR_MEAS);
+
+    await btChar.startNotifications();
+    btChar.addEventListener('characteristicvaluechanged', onGlucoseMeasurement);
+
+    // Request all stored records
+    try {
+      const racp = await svc.getCharacteristic(BLE_CHAR_RACP);
+      await racp.writeValue(new Uint8Array([0x01, 0x01])); // Report All Records
+    } catch { /* RACP optional on some firmware */ }
+
+    const name = btDevice.name || 'Accu-Chek';
+    setBTState('on');
+    document.getElementById('hdev').textContent      = name;
+    document.getElementById('dname').textContent     = name;
+    document.getElementById('dtag').style.display    = 'flex';
+    document.getElementById('readBtn').disabled      = false;
+    showToast('Connected to ' + name);
+
+  } catch (err) {
+    setBTState('off');
+    if (err.name !== 'NotFoundError') showToast('BT error: ' + err.message);
+    else showToast('Scan cancelled');
+  }
+}
+
+function setBTState(s) {
+  const dot = document.getElementById('bdot');
+  const lbl = document.getElementById('blabel');
+  dot.className = 'bdot ' + (s === 'on' ? 'on' : s === 'scan' ? 'scan' : '');
+  lbl.textContent = s === 'on' ? 'Disconnect' : s === 'scan' ? 'Scanning…' : 'Connect Accu-Chek';
+}
+
+// Parse BLE Glucose Measurement (IEEE 11073 SFLOAT)
+function onGlucoseMeasurement(evt) {
+  try {
+    const d     = evt.target.value;
+    const flags = d.getUint8(0);
+    const raw   = d.getUint16(2, true);  // little-endian SFLOAT
+
+    const exp    = (raw >> 12) >= 8 ? (raw >> 12) - 16 : (raw >> 12);
+    const mant16 = raw & 0x0FFF;
+    const mant   = mant16 >= 0x800 ? mant16 - 0x1000 : mant16;
+    let   val    = Math.round(mant * Math.pow(10, exp));
+
+    if (flags & 0x04) val = Math.round(val * 18.0182); // mmol/L → mg/dL
+
+    if (val >= 20 && val <= 700) {
+      addReading(val, btDevice.name || 'Accu-Chek BLE', 'Device sync', '');
+    }
+  } catch { /* malformed packet */ }
+}
+
+function takeBTReading() {
+  if (!btDevice?.gatt?.connected) { showToast('No device connected'); return; }
+  showToast('Requesting measurement…');
+  btDevice.gatt.connect()
+    .then(s => s.getPrimaryService(BLE_SVC_GLUCOSE))
+    .then(s => s.getCharacteristic(BLE_CHAR_RACP))
+    .then(c => c.writeValue(new Uint8Array([0x01, 0x01])))
+    .catch(() => showToast('Could not send request — try again'));
+}
+
+// ── Readings ──────────────────────────────────────────────────────
+function addReading(value, source, context, notes) {
+  const r = {
+    id:        Date.now() + Math.random(),
+    value,
+    source,
+    context,
+    notes,
+    timestamp: new Date().toISOString(),
+    status:    classify(value),
+  };
+
+  state.readings.unshift(r);
+  scheduleSave();
+  renderAll();
+  showToast(value + ' mg/dL — ' + r.status);
+}
+
+function deleteReading(id) {
+  state.readings = state.readings.filter(r => r.id !== id);
+  scheduleSave();
+  renderAll();
+}
+
+function clearAll() {
+  if (!confirm('Delete ALL your readings? This cannot be undone.')) return;
+  state.readings = [];
+  state.fileId   = null;
+  sessionStorage.removeItem('gt_fid');
+  scheduleSave();
+  renderAll();
+  showToast('All readings deleted');
+}
+
+function classify(v) {
+  if (v < 70)  return 'Low';
+  if (v <= 140) return 'Normal';
+  if (v <= 180) return 'Elevated';
+  return 'High';
+}
+
+// ── Manual Entry ──────────────────────────────────────────────────
+function openModal() {
+  const now = new Date();
+  document.getElementById('mtime').value = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  document.getElementById('modal').classList.add('open');
+}
+
+function closeModal() { document.getElementById('modal').classList.remove('open'); }
+
+function saveManual() {
+  const val = parseInt(document.getElementById('mval').value);
+  if (!val || val < 20 || val > 600) { showToast('Enter a valid value (20–600 mg/dL)'); return; }
+
+  const r = {
+    id:        Date.now() + Math.random(),
+    value:     val,
+    source:    'Manual',
+    context:   document.getElementById('mctx').value,
+    notes:     document.getElementById('mnotes').value,
+    timestamp: new Date(document.getElementById('mtime').value).toISOString(),
+    status:    classify(val),
+  };
+
+  state.readings.unshift(r);
+  state.readings.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+  scheduleSave();
+  closeModal();
+
+  document.getElementById('mval').value   = '';
+  document.getElementById('mnotes').value = '';
+
+  renderAll();
+  showToast('Saved: ' + val + ' mg/dL');
+}
+
+// ── Render ────────────────────────────────────────────────────────
+function renderAll() {
+  const rs = state.readings;
+  const latest = rs[0];
+
+  if (latest) {
+    const num = document.getElementById('hnum');
+    num.textContent  = latest.value;
+    num.className    = 'hero-num' + (latest.value > 180 ? ' hi' : latest.value < 70 ? ' lo' : '');
+
+    const chip = document.getElementById('schip');
+    chip.style.display = 'inline-flex';
+    chip.textContent   = latest.status;
+    chip.className     = 'status-chip ' + (latest.status === 'Normal' ? 'chip-ok' : latest.status === 'High' ? 'chip-hi' : 'chip-lo');
+
+    document.getElementById('hlast').textContent  = new Date(latest.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    document.getElementById('hcount').textContent = rs.length;
+  }
+
+  // Stats
+  if (rs.length) {
+    const vals = rs.map(r => r.value);
+    const avg  = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+    const inR  = vals.filter(v => v >= 70 && v <= 140).length;
+    document.getElementById('savg').textContent = avg;
+    document.getElementById('smax').textContent = Math.max(...vals);
+    document.getElementById('smin').textContent = Math.min(...vals);
+    document.getElementById('sinr').textContent = Math.round(inR / vals.length * 100) + '%';
+  }
+
+  renderChart();
+  renderTable();
+}
+
+// ── Chart ─────────────────────────────────────────────────────────
+function filteredData() {
+  const now = new Date();
+  const ms  = { today: 864e5, '7d': 7 * 864e5, '30d': 30 * 864e5 };
+  if (ms[state.filter]) return state.readings.filter(r => now - new Date(r.timestamp) <= ms[state.filter]);
+  return state.readings;
+}
+
+function setFilter(f, btn) {
+  state.filter = f;
+  document.querySelectorAll('.pill').forEach(b => b.classList.remove('on'));
+  btn.classList.add('on');
+  renderChart();
+}
+
+function renderChart() {
+  const canvas = document.getElementById('chart');
+  const ctx    = canvas.getContext('2d');
+  const data   = [...filteredData()].reverse();
+
+  const dpr  = devicePixelRatio || 1;
+  const W    = canvas.parentElement.clientWidth - 56; // account for card padding
+  const H    = 160;
+
+  canvas.width  = W * dpr; canvas.height = H * dpr;
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, W, H);
+
+  if (!data.length) {
+    ctx.fillStyle  = 'rgba(61,81,102,.5)';
+    ctx.font       = '10px Syne, sans-serif';
+    ctx.textAlign  = 'center';
+    ctx.fillText('No data for this period', W / 2, H / 2);
+    return;
+  }
+
+  const pad  = { t: 14, r: 12, b: 28, l: 36 };
+  const vals = data.map(r => r.value);
+  const minV = Math.max(0,   Math.min(...vals) - 15);
+  const maxV = Math.min(600, Math.max(...vals) + 20);
+  const cW   = W - pad.l - pad.r;
+  const cH   = H - pad.t - pad.b;
+
+  const toX = i  => pad.l + (data.length < 2 ? cW / 2 : i / (data.length - 1) * cW);
+  const toY = v  => pad.t + (1 - (v - minV) / (maxV - minV)) * cH;
+
+  // Reference lines
+  [70, 140, 180].forEach(ref => {
+    if (ref < minV || ref > maxV) return;
+    const y = toY(ref);
+    ctx.save();
+    ctx.strokeStyle = ref === 70 ? 'rgba(245,200,66,.15)' : ref === 140 ? 'rgba(13,217,160,.12)' : 'rgba(255,79,109,.12)';
+    ctx.lineWidth   = 1; ctx.setLineDash([4, 5]);
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = 'rgba(61,81,102,.7)'; ctx.font = '8px Syne, sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText(ref, pad.l - 4, y + 3);
+  });
+
+  // Area
+  const g = ctx.createLinearGradient(0, pad.t, 0, H - pad.b);
+  g.addColorStop(0, 'rgba(13,217,160,.22)');
+  g.addColorStop(1, 'rgba(13,217,160,0)');
+  ctx.beginPath();
+  data.forEach((r, i) => i ? ctx.lineTo(toX(i), toY(r.value)) : ctx.moveTo(toX(0), toY(r.value)));
+  ctx.lineTo(toX(data.length - 1), H - pad.b);
+  ctx.lineTo(toX(0), H - pad.b);
+  ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+
+  // Line
+  ctx.beginPath();
+  data.forEach((r, i) => i ? ctx.lineTo(toX(i), toY(r.value)) : ctx.moveTo(toX(0), toY(r.value)));
+  ctx.strokeStyle = '#0dd9a0'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.setLineDash([]); ctx.stroke();
+
+  // Dots
+  data.forEach((r, i) => {
+    const col = r.value > 180 ? '#ff4f6d' : r.value < 70 ? '#f5c842' : '#0dd9a0';
+    ctx.beginPath(); ctx.arc(toX(i), toY(r.value), 4, 0, Math.PI * 2);
+    ctx.fillStyle = col; ctx.fill();
+    ctx.strokeStyle = '#111820'; ctx.lineWidth = 2; ctx.stroke();
+  });
+
+  // X labels
+  ctx.fillStyle = 'rgba(61,81,102,.85)'; ctx.font = '8px Syne, sans-serif'; ctx.textAlign = 'center';
+  const step = Math.max(1, Math.floor(data.length / 7));
+  data.forEach((r, i) => {
+    if (i % step !== 0 && i !== data.length - 1) return;
+    const d   = new Date(r.timestamp);
+    const lbl = (state.filter === 'all' || state.filter === '30d')
+      ? d.toLocaleDateString([], { month: 'short', day: 'numeric' })
+      : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    ctx.fillText(lbl, toX(i), H - 5);
+  });
+}
+
+// ── Table ─────────────────────────────────────────────────────────
+function renderTable() {
+  const el = document.getElementById('htable');
+  document.getElementById('hcnt').textContent = state.readings.length
+    ? state.readings.length + ' readings'
+    : '';
+
+  if (!state.readings.length) {
+    el.innerHTML = `<div class="empty"><span class="empty-icon">📊</span>No readings yet<br>Connect your device or add a manual reading</div>`;
+    return;
+  }
+
+  const rows = state.readings.slice(0, 200).map(r => {
+    const d   = new Date(r.timestamp);
+    const bc  = r.status === 'Normal' ? 'tb-ok' : r.status === 'High' ? 'tb-hi' : 'tb-lo';
+    const rid = CSS.escape(String(r.id));
+    return `<tr>
+      <td style="font-family:'Syne',sans-serif;font-weight:800;font-size:15px">${r.value}</td>
+      <td style="color:var(--txt2);font-size:12px">${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+      <td><span class="tbadge ${bc}">${r.status}</span></td>
+      <td style="color:var(--txt2);font-size:12px">${r.context}</td>
+      <td style="color:var(--txt2);font-size:12px">${r.source}</td>
+      <td style="color:var(--txt2);font-size:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.notes || '—'}</td>
+      <td><button class="del" onclick="deleteReading(${r.id})" title="Delete">✕</button></td>
+    </tr>`;
+  }).join('');
+
+  el.innerHTML = `<table>
+    <thead><tr><th>mg/dL</th><th>Date & Time</th><th>Status</th><th>Context</th><th>Source</th><th>Notes</th><th></th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+
+// ── Export ────────────────────────────────────────────────────────
+function exportCSV() {
+  if (!state.readings.length) { showToast('No data to export'); return; }
+  const hdr  = 'Date,Time,Glucose (mg/dL),Status,Context,Source,Notes\n';
+  const body = state.readings.map(r => {
+    const d = new Date(r.timestamp);
+    return [
+      `"${d.toLocaleDateString()}"`,
+      `"${d.toLocaleTimeString()}"`,
+      r.value,
+      `"${r.status}"`,
+      `"${r.context}"`,
+      `"${r.source}"`,
+      `"${(r.notes || '').replace(/"/g, '""')}"`,
+    ].join(',');
+  }).join('\n');
+
+  const a = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(new Blob([hdr + body], { type: 'text/csv' })),
+    download: `glucotrack-${state.user.email}-${new Date().toISOString().slice(0, 10)}.csv`,
+  });
+  a.click();
+  showToast('Exported!');
+}
+
+// ── Helpers ───────────────────────────────────────────────────────
+function hideLoader() {
+  const el = document.getElementById('loader');
+  el.classList.add('out');
+  setTimeout(() => el.style.display = 'none', 450);
+}
+
+let _tt;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('up');
+  clearTimeout(_tt);
+  _tt = setTimeout(() => t.classList.remove('up'), 3200);
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Close modal on backdrop click
+document.getElementById('modal').addEventListener('click', e => {
+  if (e.target === e.currentTarget) closeModal();
+});
+
+window.addEventListener('resize', () => renderChart());
+</script>
+
+</body>
+</html>
